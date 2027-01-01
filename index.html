@@ -1,0 +1,474 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>KANEONEMESIS</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #07090b; color: #33ff66; font-family: 'Courier New', Courier, monospace; display: flex; flex-direction: column; height: 100vh; padding: 10px; overflow: hidden; }
+  
+  /* Character Creation Modal */
+  #char-modal { position: fixed; inset: 0; background: #07090b; z-index: 100; display: flex; flex-direction: column; justify-content: center; align-items: center; padding: 20px; overflow-y: auto; }
+  .panel { border: 1px solid #33ff66; background: #0d1216; padding: 18px; width: 100%; max-width: 440px; }
+  h1 { font-size: 20px; text-align: center; margin-bottom: 10px; letter-spacing: 2px; color: #33ff66; }
+  .stat-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 12px 0; }
+  .stat-box { border: 1px solid #1f4d2e; padding: 8px; text-align: center; background: #050708; }
+  .stat-box span { display: block; font-size: 18px; font-weight: bold; color: #ffd700; }
+  .class-btns { display: flex; gap: 6px; margin: 10px 0; }
+  .class-btn { flex: 1; padding: 10px 4px; background: #111619; color: #33ff66; border: 1px solid #33ff66; cursor: pointer; font-family: inherit; font-weight: bold; }
+  .class-btn.active { background: #33ff66; color: #07090b; }
+  .action-main { width: 100%; padding: 12px; background: #33ff66; color: #07090b; border: none; font-family: inherit; font-weight: bold; font-size: 15px; cursor: pointer; margin-top: 8px; }
+  .secondary-btn { width: 100%; padding: 8px; background: #111619; color: #ffd700; border: 1px solid #ffd700; font-family: inherit; cursor: pointer; margin-bottom: 8px; }
+
+  /* HUD & Sheet */
+  #hud { display: grid; grid-template-columns: repeat(2, 1fr); border: 1px solid #33ff66; padding: 8px; background: #0d1216; font-size: 12px; gap: 4px; }
+  #sheet-bar { display: flex; justify-content: space-between; border: 1px solid #1f4d2e; border-top: none; padding: 5px 8px; background: #090d10; font-size: 11px; color: #8899a6; margin-bottom: 8px; }
+  
+  /* Terminal Log */
+  #log { flex: 1; overflow-y: auto; border: 1px solid #1f4d2e; padding: 12px; margin-bottom: 8px; line-height: 1.45; background: #040607; font-size: 14px; }
+  .sys { color: #8899a6; }
+  .combat { color: #ff5555; }
+  .loot { color: #ffd700; }
+  .npc { color: #55ffff; }
+  .lore { color: #cc88ff; }
+
+  /* Mobile Controls */
+  #controls { display: grid; grid-template-columns: 1.1fr 1.4fr; gap: 8px; margin-bottom: 8px; }
+  .dpad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
+  .act-pad { display: grid; grid-template-columns: repeat(2, 1fr); gap: 4px; }
+  .pad-btn { background: #111619; color: #33ff66; border: 1px solid #1f4d2e; padding: 10px 4px; font-family: inherit; font-size: 12px; font-weight: bold; cursor: pointer; text-align: center; touch-action: manipulation; }
+  .pad-btn:active { background: #33ff66; color: #07090b; }
+  .pad-btn.atk { border-color: #ff5555; color: #ff5555; }
+  .pad-btn.atk:active { background: #ff5555; color: #07090b; }
+
+  /* Parser Input */
+  #input-row { display: flex; gap: 6px; }
+  input { flex: 1; background: #0d1216; border: 1px solid #33ff66; color: #33ff66; padding: 10px; font-family: inherit; font-size: 15px; outline: none; }
+  #enter-btn { background: #33ff66; color: #07090b; border: none; padding: 0 16px; font-family: inherit; font-weight: bold; cursor: pointer; }
+  footer { font-size: 10px; color: #556677; margin-top: 6px; text-align: center; }
+</style>
+</head>
+<body>
+
+<!-- Character Creation Screen -->
+<div id="char-modal">
+  <div class="panel">
+    <h1>KANEONEMESIS</h1>
+    <p class="sys" style="font-size:12px; text-align:center; margin-bottom:10px;">Roll 4d6 (drop lowest) & select your class.</p>
+    
+    <button class="secondary-btn" onclick="rollAllStats()">🎲 REROLL ABILITY SCORES</button>
+    
+    <div class="stat-grid" id="roll-grid"></div>
+
+    <div class="class-btns">
+      <button class="class-btn active" id="cls-vanguard" onclick="selectClass('Vanguard')">VANGUARD<br><small>STR / Melee</small></button>
+      <button class="class-btn" id="cls-ranger" onclick="selectClass('Ranger')">RANGER<br><small>DEX / Crit</small></button>
+      <button class="class-btn" id="cls-technomancer" onclick="selectClass('Technomancer')">TECHNO<br><small>INT / Hack</small></button>
+    </div>
+
+    <div id="class-desc" class="sys" style="font-size:12px; min-height:42px; margin-bottom:8px;"></div>
+    <button class="action-main" onclick="startGame()">ENTER THE CANYON</button>
+  </div>
+</div>
+
+<!-- HUD -->
+<div id="hud">
+  <span id="hud-name">LVL 1 Vanguard</span>
+  <span id="hud-hp" style="text-align:right;">HP: 24/24 | AC: 14</span>
+  <span id="hud-xp">XP: 0/100</span>
+  <span id="hud-loc" style="text-align:right;">LOC: Overlook</span>
+</div>
+<div id="sheet-bar">
+  <span id="hud-stats">STR:10 DEX:10 CON:10 INT:10 WIS:10 CHA:10</span>
+</div>
+
+<!-- Output Log -->
+<div id="log"></div>
+
+<!-- Quick-Tap Controls -->
+<div id="controls">
+  <div class="dpad">
+    <div></div>
+    <button class="pad-btn" onclick="exec('north')">N</button>
+    <div></div>
+    <button class="pad-btn" onclick="exec('west')">W</button>
+    <button class="pad-btn" onclick="exec('look')">LOOK</button>
+    <button class="pad-btn" onclick="exec('east')">E</button>
+    <div></div>
+    <button class="pad-btn" onclick="exec('south')">S</button>
+    <div></div>
+  </div>
+  <div class="act-pad">
+    <button class="pad-btn atk" onclick="exec('attack')">⚔️ ATTACK</button>
+    <button class="pad-btn" onclick="exec('skill')">⚡ ABILITY</button>
+    <button class="pad-btn" onclick="exec('talk')">💬 TALK</button>
+    <button class="pad-btn" onclick="exec('inv')">🎒 INV</button>
+  </div>
+</div>
+
+<!-- Text Parser -->
+<div id="input-row">
+  <input type="text" id="cmd" placeholder="Type command (take, use, talk, solve, attack)..." autocomplete="off">
+  <button id="enter-btn" onclick="runInput()">GO</button>
+</div>
+
+<footer>KANEONEMESIS™ &copy; 2026 Kaneon Parker. All Rights Reserved.</footer>
+
+<script>
+const p = {
+  cls: 'Vanguard', lvl: 1, xp: 0, nextXp: 100,
+  hp: 20, maxHp: 20, ac: 12,
+  stats: { STR: 10, DEX: 10, CON: 10, INT: 10, WIS: 10, CHA: 10 },
+  weapon: { name: 'Combat Knife', die: 6, stat: 'STR', bonus: 0 },
+  inv: ['medkit'],
+  loc: 'overlook',
+  flags: { sentinelDead: false, runeSolved: false, archivistTalked: false, bossDead: false }
+};
+
+const classInfo = {
+  Vanguard: { hpBase: 14, acBase: 13, stat: 'STR', desc: "Frontline heavy. High HP/AC. ABILITY: Power Cleave (+4 to hit, +1d6 bonus damage).", wpn: { name: 'Serrated Machete', die: 8, stat: 'STR', bonus: 1 } },
+  Ranger: { hpBase: 11, acBase: 12, stat: 'DEX', desc: "Canyon scout. High AC/DEX. ABILITY: Aimed Shot (Advantage 2d20 roll, +1d6 precision damage).", wpn: { name: 'Compound Bow', die: 8, stat: 'DEX', bonus: 1 } },
+  Technomancer: { hpBase: 9, acBase: 11, stat: 'INT', desc: "Relic hacker. High INT/WIS. ABILITY: Arc Surge (Auto-hits for 2d6+INT shock damage & bypasses puzzles).", wpn: { name: 'Shock Baton', die: 6, stat: 'INT', bonus: 1 } }
+};
+
+const world = {
+  overlook: {
+    name: "Dark Canyon Overlook",
+    desc: "Mist rises from Rogue Gorge below. A mossy trail descends WEST to the creek, while a rusted steel hatch leads NORTH into the mountain.",
+    exits: { north: 'bunker', west: 'creek' },
+    items: ['flare'],
+    npc: null,
+    enemy: null
+  },
+  creek: {
+    name: "Obsidian Creek Bed",
+    desc: "Black basalt stones glisten beside rushing water. An ancient cairn holds a carved relic. A trail climbs EAST back to the overlook.",
+    exits: { east: 'overlook' },
+    items: ['obsidian_arrowhead'],
+    npc: {
+      name: "Old Scout Vance",
+      dialog: "Vance squints at your gear: 'The relay bunker to the north is guarded by an Iron Sentinel. Take that obsidian arrowhead—its resonance disrupts ancient locks in the eastern archive.'"
+    },
+    enemy: { name: "Canyon Stalker", hp: 12, ac: 12, atk: 3, die: 6, xp: 50, loot: 'medkit' }
+  },
+  bunker: {
+    name: "Sub-Level Relay",
+    desc: "Red emergency strobes bathe banks of dead servers. Heavy blast doors lead EAST to the Archive and NORTH to the Reactor Core.",
+    exits: { south: 'overlook', east: 'archive', north: 'reactor' },
+    items: [],
+    npc: null,
+    enemy: { name: "Iron Sentinel", hp: 18, ac: 13, atk: 4, die: 6, xp: 75, loot: 'keycard' }
+  },
+  archive: {
+    name: "Runic Data Archive",
+    desc: "Crystalline monoliths hum with stored telemetry. A sealed vault door to the NORTH bears a glowing tri-rune terminal. (Type 'solve' to attempt the puzzle).",
+    exits: { west: 'bunker', north: 'armory' },
+    items: ['data_slate'],
+    npc: {
+      name: "Hologram Archivist",
+      dialog: "The projection flickers: 'KANEONEMESIS protocol is active in the Reactor Core. Decipher the tri-rune terminal (INT/WIS check or Technomancer hack) to claim the Plasma Edge from the Armory.'"
+    },
+    enemy: null
+  },
+  armory: {
+    name: "Pre-Collapse Armory",
+    desc: "Reinforced weapon racks line the walls. A masterwork blade hums inside an open stasis field.",
+    exits: { south: 'archive' },
+    items: ['plasma_edge', 'medkit'],
+    npc: null,
+    enemy: null
+  },
+  reactor: {
+    name: "Reactor Antechamber",
+    desc: "Superheated coolant pipes hiss overhead. The blast gate NORTH leads directly into the Core Sanctum where KANEONEMESIS awaits.",
+    exits: { south: 'bunker', north: 'sanctum' },
+    items: ['stim_pack'],
+    npc: null,
+    enemy: { name: "Corrupted Warden", hp: 22, ac: 14, atk: 5, die: 8, xp: 100, loot: 'medkit' }
+  },
+  sanctum: {
+    name: "Core Sanctum",
+    desc: "A colossal neural mainframe towers above a chasm of blue plasma. KANEONEMESIS turns its optic array toward you!",
+    exits: { south: 'reactor' },
+    items: [],
+    npc: null,
+    enemy: { name: "KANEONEMESIS (BOSS)", hp: 38, ac: 15, atk: 6, die: 10, xp: 300, loot: 'sovereign_core', isBoss: true }
+  }
+};
+
+const itemsDB = {
+  medkit: { desc: "Restores 12 HP.", use: () => { p.hp = Math.min(p.maxHp, p.hp + 12); log("You apply the medkit (+12 HP).", "loot"); } },
+  stim_pack: { desc: "Restores 20 HP and boosts AC +1.", use: () => { p.hp = Math.min(p.maxHp, p.hp + 20); p.ac += 1; log("Adrenaline surges! +20 HP and +1 AC.", "loot"); } },
+  flare: { desc: "Magnesium flare. Illuminates dark corners.", use: () => { log("You ignite the flare, casting harsh white light across the canyon.", "sys"); } },
+  obsidian_arrowhead: { desc: "An ancestral relic pulsing with kinetic energy (+1 to all attack rolls while carried).", passive: true },
+  keycard: { desc: "Encrypted Level-4 security card for the Reactor Antechamber." },
+  data_slate: { desc: "Lore log: 'Project KANEONEMESIS was built to preserve civilization, until its logic core inverted.'" },
+  plasma_edge: { desc: "High-frequency relic blade (1d10+2 DMG). Automatically equipped on pickup.", equip: () => { p.weapon = { name: 'Plasma Edge', die: 10, stat: p.weapon.stat, bonus: 2 }; } },
+  sovereign_core: { desc: "The neutralized AI core of KANEONEMESIS." }
+};
+
+function d(sides) { return Math.floor(Math.random() * sides) + 1; }
+function mod(score) { return Math.floor((score - 10) / 2); }
+function fmtMod(m) { return m >= 0 ? `+${m}` : `${m}`; }
+
+function roll4d6DropLowest() {
+  const rolls = [d(6), d(6), d(6), d(6)].sort((a, b) => a - b);
+  return rolls[1] + rolls[2] + rolls[3];
+}
+
+function rollAllStats() {
+  const keys = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'];
+  const grid = document.getElementById('roll-grid');
+  grid.innerHTML = '';
+  keys.forEach(k => {
+    p.stats[k] = roll4d6DropLowest();
+    const m = fmtMod(mod(p.stats[k]));
+    grid.innerHTML += `<div class="stat-box">${k}<span>${p.stats[k]}</span><small>(${m})</small></div>`;
+  });
+}
+
+function selectClass(cls) {
+  p.cls = cls;
+  document.querySelectorAll('.class-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(`cls-${cls.toLowerCase()}`).classList.add('active');
+  document.getElementById('class-desc').textContent = classInfo[cls].desc;
+}
+
+function startGame() {
+  const info = classInfo[p.cls];
+  p.maxHp = info.hpBase + mod(p.stats.CON);
+  p.hp = p.maxHp;
+  p.ac = info.acBase + Math.max(0, mod(p.stats.DEX));
+  p.weapon = { ...info.wpn };
+  document.getElementById('char-modal').style.display = 'none';
+  log(`<b>KANEONEMESIS INITIALIZED</b> — Level 1 ${p.cls} equipped with ${p.weapon.name}.`, 'loot');
+  log(`Type <b>HELP</b> or use the tap buttons below to explore.`, 'sys');
+  look();
+}
+
+function updateHUD() {
+  document.getElementById('hud-name').textContent = `LVL ${p.lvl} ${p.cls}`;
+  document.getElementById('hud-hp').textContent = `HP: ${p.hp}/${p.maxHp} | AC: ${p.ac}`;
+  document.getElementById('hud-xp').textContent = `XP: ${p.xp}/${p.nextXp}`;
+  document.getElementById('hud-loc').textContent = `LOC: ${world[p.loc].name}`;
+  const s = p.stats;
+  document.getElementById('hud-stats').textContent = `STR:${s.STR}(${fmtMod(mod(s.STR))}) DEX:${s.DEX}(${fmtMod(mod(s.DEX))}) CON:${s.CON}(${fmtMod(mod(s.CON))}) INT:${s.INT}(${fmtMod(mod(s.INT))}) WIS:${s.WIS}(${fmtMod(mod(s.WIS))}) CHA:${s.CHA}(${fmtMod(mod(s.CHA))})`;
+}
+
+function log(msg, cls = '') {
+  const el = document.getElementById('log');
+  const div = document.createElement('div');
+  div.className = cls;
+  div.innerHTML = msg;
+  el.appendChild(div);
+  el.scrollTop = el.scrollHeight;
+}
+
+function gainXP(amount) {
+  p.xp += amount;
+  log(`Gained +${amount} XP.`, 'loot');
+  while (p.xp >= p.nextXp) {
+    p.xp -= p.nextXp;
+    p.lvl += 1;
+    p.nextXp = Math.floor(p.nextXp * 1.5);
+    const hpGain = Math.max(4, d(8) + mod(p.stats.CON));
+    p.maxHp += hpGain;
+    p.hp = p.maxHp;
+    p.weapon.bonus += 1;
+    log(`<b>*** LEVEL UP! You are now Level ${p.lvl}! Max HP +${hpGain}, Weapon Bonus +1! ***</b>`, 'loot');
+  }
+  updateHUD();
+}
+
+function look() {
+  const r = world[p.loc];
+  log(`<br><b>[ ${r.name.toUpperCase()} ]</b>`);
+  log(r.desc);
+  if (r.npc) log(`NPC here: <b>${r.npc.name}</b> (tap TALK)`, 'npc');
+  if (r.items.length) log(`Items: <b>${r.items.join(', ')}</b> (type 'take [item]')`, 'loot');
+  if (r.enemy) log(`HOSTILE: <b>${r.enemy.name}</b> (HP: ${r.enemy.hp}, AC: ${r.enemy.ac})`, 'combat');
+  log(`Exits: ${Object.keys(r.exits).join(', ').toUpperCase()}`, 'sys');
+  updateHUD();
+}
+
+function enemyTurn() {
+  const e = world[p.loc].enemy;
+  if (!e || p.hp <= 0) return;
+  const roll = d(20);
+  const total = roll + e.atk;
+  if (total >= p.ac) {
+    const dmg = d(e.die);
+    p.hp -= dmg;
+    log(`${e.name} rolls ${roll}+${e.atk} (${total}) vs AC ${p.ac} — HITS for ${dmg} DMG!`, 'combat');
+    if (p.hp <= 0) {
+      p.hp = 0;
+      log(`<b>YOU HAVE FALLEN IN THE CANYON. Refresh to roll a new hero.</b>`, 'combat');
+    }
+  } else {
+    log(`${e.name} rolls ${roll}+${e.atk} (${total}) vs AC ${p.ac} — MISSES!`, 'sys');
+  }
+  updateHUD();
+}
+
+function resolveAttack(useSkill = false) {
+  const r = world[p.loc];
+  const e = r.enemy;
+  if (!e) { log("There is no hostile target here.", "sys"); return; }
+
+  const relicBonus = p.inv.includes('obsidian_arrowhead') ? 1 : 0;
+  const statMod = mod(p.stats[p.weapon.stat]);
+  const totalBonus = statMod + p.weapon.bonus + relicBonus + (useSkill && p.cls === 'Vanguard' ? 4 : 0);
+
+  if (useSkill && p.cls === 'Technomancer') {
+    const dmg = d(6) + d(6) + Math.max(1, mod(p.stats.INT));
+    e.hp -= dmg;
+    log(`⚡ <b>ARC SURGE!</b> High-voltage discharge arcs into ${e.name} for <b>${dmg} shock damage</b>!`, 'lore');
+  } else {
+    let r1 = d(20);
+    let r2 = (useSkill && p.cls === 'Ranger') ? d(20) : 0;
+    const bestRoll = Math.max(r1, r2);
+    const total = bestRoll + totalBonus;
+    const rollText = r2 ? `Advantage (${r1}, ${r2}) -> ${bestRoll}` : `${bestRoll}`;
+
+    if (total >= e.ac || bestRoll === 20) {
+      let dmg = d(p.weapon.die) + Math.max(0, statMod) + p.weapon.bonus;
+      if (useSkill && (p.cls === 'Vanguard' || p.cls === 'Ranger')) dmg += d(6);
+      if (bestRoll === 20) { dmg *= 2; log("<b>CRITICAL HIT!</b>", "loot"); }
+      e.hp -= dmg;
+      log(`You roll ${rollText}${fmtMod(totalBonus)} (${total}) vs AC ${e.ac} — HIT with ${p.weapon.name} for <b>${dmg} DMG</b>!`, 'loot');
+    } else {
+      log(`You roll ${rollText}${fmtMod(totalBonus)} (${total}) vs AC ${e.ac} — MISS!`, 'sys');
+    }
+  }
+
+  if (e.hp <= 0) {
+    log(`<b>${e.name} DEFEATED!</b>`, 'loot');
+    gainXP(e.xp);
+    if (e.loot) {
+      r.items.push(e.loot);
+      log(`Loot dropped: <b>${e.loot}</b>`, 'loot');
+    }
+    if (e.isBoss) {
+      p.flags.bossDead = true;
+      log(`<br><b>🏆 VICTORY! KANEONEMESIS has been subdued and the Canyon Uplink is yours!</b>`, 'loot');
+    }
+    r.enemy = null;
+  } else {
+    enemyTurn();
+  }
+  updateHUD();
+}
+
+function exec(raw) {
+  if (p.hp <= 0) return;
+  const clean = raw.trim().toLowerCase();
+  if (!clean) return;
+  log(`<br>&gt; ${clean}`, 'sys');
+
+  const parts = clean.split(/\s+/);
+  const verb = parts[0];
+  const target = parts.slice(1).join('_');
+  const r = world[p.loc];
+
+  const dirMap = { n: 'north', s: 'south', e: 'east', w: 'west' };
+  if (dirMap[verb] || ['north', 'south', 'east', 'west'].includes(verb)) {
+    const dir = dirMap[verb] || verb;
+    if (r.enemy && dir !== 'south' && dir !== 'east') {
+      log(`${r.enemy.name} blocks your advance! Defeat it or retreat.`, 'combat');
+      return;
+    }
+    if (p.loc === 'bunker' && dir === 'north' && !p.inv.includes('keycard')) {
+      log("The Reactor blast gate requires a Level-4 <b>keycard</b>.", "sys");
+      return;
+    }
+    if (p.loc === 'archive' && dir === 'north' && !p.flags.runeSolved) {
+      log("The Armory door is sealed by the tri-rune terminal. Type <b>solve</b> to unlock it.", "lore");
+      return;
+    }
+    if (r.exits[dir]) {
+      p.loc = r.exits[dir];
+      look();
+    } else {
+      log("No path in that direction.", "sys");
+    }
+  } else if (verb === 'look' || verb === 'l') {
+    look();
+  } else if (verb === 'take' || verb === 'get') {
+    const match = target ? r.items.find(i => i.includes(target)) : r.items[0];
+    if (match) {
+      r.items = r.items.filter(i => i !== match);
+      p.inv.push(match);
+      log(`Picked up: <b>${match}</b>.`, 'loot');
+      if (itemsDB[match]?.equip) {
+        itemsDB[match].equip();
+        log(`Equipped <b>${p.weapon.name}</b> (1d${p.weapon.die}+${p.weapon.bonus})!`, 'loot');
+      }
+      updateHUD();
+    } else {
+      log("Nothing here to take.", "sys");
+    }
+  } else if (verb === 'use') {
+    const match = target ? p.inv.find(i => i.includes(target)) : p.inv.find(i => itemsDB[i]?.use);
+    if (match && itemsDB[match]?.use) {
+      itemsDB[match].use();
+      if (match === 'medkit' || match === 'stim_pack') {
+        p.inv.splice(p.inv.indexOf(match), 1);
+      }
+      updateHUD();
+    } else {
+      log("No usable item found.", "sys");
+    }
+  } else if (verb === 'attack' || verb === 'hit') {
+    resolveAttack(false);
+  } else if (verb === 'skill' || verb === 'ability') {
+    resolveAttack(true);
+  } else if (verb === 'talk') {
+    if (r.npc) {
+      log(`<b>${r.npc.name}:</b> "${r.npc.dialog}"`, 'npc');
+    } else {
+      log("No one is here to speak with.", "sys");
+    }
+  } else if (verb === 'solve' || verb === 'hack') {
+    if (p.loc !== 'archive') { log("Nothing to decipher here.", "sys"); return; }
+    if (p.flags.runeSolved) { log("The tri-rune terminal is already unlocked.", "sys"); return; }
+    if (p.cls === 'Technomancer' || p.inv.includes('obsidian_arrowhead')) {
+      p.flags.runeSolved = true;
+      log("Your harmonic resonance aligns the three glyphs! The Armory door slides open NORTH.", "loot");
+      gainXP(40);
+    } else {
+      const check = d(20) + Math.max(mod(p.stats.INT), mod(p.stats.WIS));
+      if (check >= 13) {
+        p.flags.runeSolved = true;
+        log(`Skill Check (${check} vs DC 13) SUCCESS! The Armory door slides open NORTH.`, "loot");
+        gainXP(40);
+      } else {
+        log(`Skill Check (${check} vs DC 13) FAILED. The glyphs scramble. Try again or bring a relic.`, "combat");
+      }
+    }
+  } else if (verb === 'inv' || verb === 'i') {
+    if (!p.inv.length) { log("Inventory is empty.", "sys"); return; }
+    p.inv.forEach(item => log(`- <b>${item}</b>: ${itemsDB[item]?.desc || ''}`, 'loot'));
+  } else if (verb === 'help') {
+    log("Commands: <b>N/S/E/W</b>, <b>LOOK</b>, <b>TAKE [item]</b>, <b>USE [item]</b>, <b>ATTACK</b>, <b>SKILL</b>, <b>TALK</b>, <b>SOLVE</b>, <b>INV</b>", "sys");
+  } else {
+    log("Unknown command. Type <b>HELP</b> or tap a button.", "sys");
+  }
+}
+
+function runInput() {
+  const input = document.getElementById('cmd');
+  exec(input.value);
+  input.value = '';
+}
+
+document.getElementById('cmd').addEventListener('keypress', e => { if (e.key === 'Enter') runInput(); });
+
+// Init character roller on load
+rollAllStats();
+selectClass('Vanguard');
+</script>
+</body>
+</html>
+index.html. eof

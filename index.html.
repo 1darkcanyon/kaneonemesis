@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>KANEONEMESIS</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: #0a0c0e; color: #33ff66; font-family: 'Courier New', Courier, monospace; display: flex; flex-direction: column; height: 100vh; padding: 15px; }
+  #hud { display: flex; justify-content: space-between; border: 1px solid #33ff66; padding: 10px; margin-bottom: 10px; background: #111619; font-weight: bold; flex-wrap: wrap; gap: 10px; }
+  #log { flex: 1; overflow-y: auto; border: 1px solid #1f4d2e; padding: 15px; margin-bottom: 10px; line-height: 1.5; background: #050708; }
+  .sys { color: #8899a6; }
+  .combat { color: #ff5555; }
+  .loot { color: #ffd700; }
+  #input-row { display: flex; gap: 8px; }
+  input { flex: 1; background: #111619; border: 1px solid #33ff66; color: #33ff66; padding: 12px; font-family: inherit; font-size: 16px; outline: none; }
+  button { background: #33ff66; color: #0a0c0e; border: none; padding: 0 20px; font-family: inherit; font-weight: bold; cursor: pointer; }
+  footer { font-size: 11px; color: #556677; margin-top: 8px; text-align: center; }
+</style>
+</head>
+<body>
+
+<div id="hud">
+  <span id="stat-hp">HP: 20/20</span>
+  <span id="stat-ac">AC: 12</span>
+  <span id="stat-atk">ATK: +2 (1d6)</span>
+  <span id="stat-loc">LOC: Overlook</span>
+</div>
+
+<div id="log"></div>
+
+<div id="input-row">
+  <input type="text" id="cmd" placeholder="Type a command (e.g., look, north, take blade, attack)..." autofocus autocomplete="off">
+  <button onclick="runCmd()">ENTER</button>
+</div>
+
+<footer>KANEONEMESIS™ &copy; 2026 Kaneon Parker. All Rights Reserved.</footer>
+
+<script>
+const player = { hp: 20, maxHp: 20, ac: 12, atkBonus: 2, dmgDie: 6, inv: [], loc: 'overlook' };
+
+const world = {
+  overlook: {
+    name: "Dark Canyon Overlook",
+    desc: "Mist rises from a deep canyon creek. A reinforced steel hatch lies to the NORTH. A rusted iron longsword rests against a mossy boulder.",
+    exits: { north: 'bunker' },
+    items: ['longsword'],
+    enemy: null
+  },
+  bunker: {
+    name: "Sub-Level Relay",
+    desc: "Red emergency lights flicker over dormant server racks. A heavy blast door leads EAST. A corrupted Iron Sentinel blocks the floor!",
+    exits: { south: 'overlook', east: 'vault' },
+    items: ['medkit'],
+    lockedEast: true,
+    enemy: { name: "Iron Sentinel", hp: 14, ac: 13, atkBonus: 3, dmgDie: 6, loot: 'keycard' }
+  },
+  vault: {
+    name: "Core Uplink Chamber",
+    desc: "You breached the inner sanctum! The satellite uplink terminal hums with raw power. You win the prototype run!",
+    exits: { west: 'bunker' },
+    items: [],
+    enemy: null
+  }
+};
+
+const itemStats = {
+  longsword: { desc: "A heavy steel blade (+2 ATK, 1d8 DMG).", equip: () => { player.atkBonus = 4; player.dmgDie = 8; } },
+  medkit: { desc: "A field trauma kit. Type 'use medkit' to heal 10 HP.", use: () => { player.hp = Math.min(player.maxHp, player.hp + 10); print("You patch your wounds (+10 HP).", "loot"); } },
+  keycard: { desc: "An encrypted security card for the bunker blast door." }
+};
+
+const logEl = document.getElementById('log');
+const cmdEl = document.getElementById('cmd');
+
+function roll(sides) { return Math.floor(Math.random() * sides) + 1; }
+
+function updateHUD() {
+  document.getElementById('stat-hp').textContent = `HP: ${player.hp}/${player.maxHp}`;
+  document.getElementById('stat-ac').textContent = `AC: ${player.ac}`;
+  document.getElementById('stat-atk').textContent = `ATK: +${player.atkBonus} (1d${player.dmgDie})`;
+  document.getElementById('stat-loc').textContent = `LOC: ${world[player.loc].name}`;
+}
+
+function print(text, cls = '') {
+  const p = document.createElement('div');
+  p.className = cls;
+  p.innerHTML = text;
+  logEl.appendChild(p);
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
+function look() {
+  const room = world[player.loc];
+  print(`<br><b>[ ${room.name.toUpperCase()} ]</b>`);
+  print(room.desc);
+  if (room.items.length) print(`Items here: <b>${room.items.join(', ')}</b>`, 'loot');
+  if (room.enemy) print(`THREAT: <b>${room.enemy.name}</b> (HP: ${room.enemy.hp}, AC: ${room.enemy.ac})`, 'combat');
+  print(`Exits: ${Object.keys(room.exits).join(', ').toUpperCase()}`, 'sys');
+  updateHUD();
+}
+
+function enemyTurn() {
+  const enemy = world[player.loc].enemy;
+  if (!enemy) return;
+  const d20 = roll(20);
+  const total = d20 + enemy.atkBonus;
+  if (total >= player.ac) {
+    const dmg = roll(enemy.dmgDie);
+    player.hp -= dmg;
+    print(`${enemy.name} rolls ${d20}+${enemy.atkBonus} (${total}) vs AC ${player.ac} — HITS you for ${dmg} damage!`, 'combat');
+    if (player.hp <= 0) {
+      player.hp = 0;
+      print("<b>YOU HAVE FALLEN. Refresh the page to restart.</b>", 'combat');
+      cmdEl.disabled = true;
+    }
+  } else {
+    print(`${enemy.name} rolls ${d20}+${enemy.atkBonus} (${total}) vs AC ${player.ac} — MISSES!`, 'sys');
+  }
+  updateHUD();
+}
+
+function runCmd() {
+  const raw = cmdEl.value.trim().toLowerCase();
+  if (!raw) return;
+  cmdEl.value = '';
+  print(`<br>&gt; ${raw}`, 'sys');
+
+  const parts = raw.split(/\s+/);
+  const verb = parts[0];
+  const target = parts.slice(1).join(' ');
+  const room = world[player.loc];
+
+  if (['n','s','e','w','north','south','east','west'].includes(verb)) {
+    const dirMap = { n:'north', s:'south', e:'east', w:'west' };
+    const dir = dirMap[verb] || verb;
+    if (room.enemy && dir !== 'south') {
+      print(`The ${room.enemy.name} blocks your path! Defeat it or retreat SOUTH.`, 'combat');
+      return;
+    }
+    if (player.loc === 'bunker' && dir === 'east' && room.lockedEast) {
+      if (player.inv.includes('keycard')) {
+        room.lockedEast = false;
+        print("You swipe the keycard. The blast door hisses open!", "loot");
+      } else {
+        print("The blast door is locked. It requires a keycard.", "sys");
+        return;
+      }
+    }
+    if (room.exits[dir]) {
+      player.loc = room.exits[dir];
+      look();
+    } else {
+      print("You can't go that way.", "sys");
+    }
+  } else if (verb === 'look' || verb === 'l') {
+    look();
+  } else if (verb === 'take' || verb === 'get') {
+    const idx = room.items.indexOf(target);
+    if (idx > -1) {
+      room.items.splice(idx, 1);
+      player.inv.push(target);
+      print(`Picked up: ${target}.`, 'loot');
+      if (itemStats[target]?.equip) {
+        itemStats[target].equip();
+        print(`Equipped ${target}! Stats updated.`, 'loot');
+      }
+      updateHUD();
+    } else {
+      print("You don't see that here.", "sys");
+    }
+  } else if (verb === 'use') {
+    const idx = player.inv.indexOf(target);
+    if (idx > -1 && itemStats[target]?.use) {
+      itemStats[target].use();
+      player.inv.splice(idx, 1);
+      updateHUD();
+    } else {
+      print("You can't use that.", "sys");
+    }
+  } else if (verb === 'attack' || verb === 'hit') {
+    if (!room.enemy) { print("Nothing here to attack.", "sys"); return; }
+    const d20 = roll(20);
+    const total = d20 + player.atkBonus;
+    if (total >= room.enemy.ac) {
+      const dmg = roll(player.dmgDie);
+      room.enemy.hp -= dmg;
+      print(`You roll ${d20}+${player.atkBonus} (${total}) vs AC ${room.enemy.ac} — HIT for ${dmg} damage!`, 'loot');
+      if (room.enemy.hp <= 0) {
+        print(`<b>${room.enemy.name} destroyed!</b>`, 'loot');
+        if (room.enemy.loot) {
+          room.items.push(room.enemy.loot);
+          print(`It dropped: <b>${room.enemy.loot}</b>`, 'loot');
+        }
+        room.enemy = null;
+      } else {
+        enemyTurn();
+      }
+    } else {
+      print(`You roll ${d20}+${player.atkBonus} (${total}) vs AC ${room.enemy.ac} — MISS!`, 'sys');
+      enemyTurn();
+    }
+  } else if (verb === 'inv' || verb === 'i') {
+    print(`Inventory: ${player.inv.length ? player.inv.join(', ') : 'Empty'}`, 'sys');
+  } else if (verb === 'help') {
+    print("Commands: LOOK, NORTH/SOUTH/EAST/WEST (or N/S/E/W), TAKE [item], USE [item], ATTACK, INV", "sys");
+  } else {
+    print("Unknown command. Type HELP for options.", "sys");
+  }
+}
+
+cmdEl.addEventListener('keypress', e => { if (e.key === 'Enter') runCmd(); });
+print("Welcome to <b>KANEONEMESIS</b>. Type <b>HELP</b> for commands.");
+look();
+</script>
+</body>
+</html>
+
